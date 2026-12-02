@@ -7,7 +7,7 @@ import ShareCard from './ShareCard';
 
 type LoadState =
   | { status: 'loading' }
-  | { status: 'error'; code: string; message: string }
+  | { status: 'error'; code: string }
   | { status: 'ok'; review: Review };
 
 const SCENE_ACCENTS = [
@@ -62,11 +62,13 @@ export default function StoryPage() {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: 'loading' });
+    setDownloadError(false);
     fetch(`/api/review?u=${encodeURIComponent(username ?? '')}`)
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
@@ -75,7 +77,6 @@ export default function StoryPage() {
           setState({
             status: 'error',
             code: (body.error as string) ?? `http_${res.status}`,
-            message: (body.message as string) ?? 'Something went wrong.',
           });
           return;
         }
@@ -86,7 +87,6 @@ export default function StoryPage() {
           setState({
             status: 'error',
             code: 'network_error',
-            message: 'Could not reach the ShipYear service. Check your connection and try again.',
           });
         }
       });
@@ -115,12 +115,15 @@ export default function StoryPage() {
   const downloadCard = async () => {
     if (!cardRef.current) return;
     setDownloading(true);
+    setDownloadError(false);
     try {
       const dataUrl = await toPng(cardRef.current, { pixelRatio: 2, cacheBust: true });
       const a = document.createElement('a');
       a.download = `shipyear-2026-${username}.png`;
       a.href = dataUrl;
       a.click();
+    } catch {
+      setDownloadError(true);
     } finally {
       setDownloading(false);
     }
@@ -150,22 +153,23 @@ export default function StoryPage() {
               spelling — or try a different username.
             </p>
           </>
-        ) : state.code === 'github_token_not_configured' ? (
+        ) : state.code === 'invalid_username' ? (
           <>
             <p className="font-display text-5xl font-black" style={{ fontFamily: 'Archivo, Inter, system-ui, sans-serif' }}>
-              Not wired up yet.
+              That doesn’t look like a GitHub username.
             </p>
-            <p className="mt-4 text-zinc-300">
-              This deployment has no GitHub token configured, so it can’t read
-              public GitHub data. The site owner needs to set GITHUB_TOKEN.
-            </p>
+            <p className="mt-4 text-zinc-300">GitHub usernames use letters, numbers and hyphens.</p>
           </>
         ) : (
           <>
             <p className="font-display text-5xl font-black" style={{ fontFamily: 'Archivo, Inter, system-ui, sans-serif' }}>
-              GitHub is unreachable.
+              Your review couldn’t load.
             </p>
-            <p className="mt-4 text-zinc-300">{state.message} Please try again in a minute.</p>
+            <p className="mt-4 text-zinc-300">
+              {state.code === 'network_error'
+                ? 'Check your connection and try again.'
+                : 'Please try again in a minute.'}
+            </p>
           </>
         )}
         <Link
@@ -258,7 +262,7 @@ export default function StoryPage() {
             <CalendarStrip stats={stats} />
             <p className="mt-4 text-sm text-zinc-400">
               {fmt(stats.activeDays)} of {stats.totalDays} days had at least one
-              public contribution.
+              public contribution. Days are bucketed in IST.
             </p>
           </Scene>
 
@@ -442,14 +446,12 @@ export default function StoryPage() {
           className="font-display text-5xl font-black leading-none text-amber-400 sm:text-6xl"
           style={{ fontFamily: 'Archivo, Inter, system-ui, sans-serif' }}
         >
-          {isEmpty ? 'Quiet Year' : archetype.label}
+          {archetype?.label ?? 'Quiet Year'}
         </p>
         <p className="mt-3 max-w-xl text-lg text-zinc-300">
-          {isEmpty
-            ? 'No public signal to read an archetype from — and we won’t invent one.'
-            : archetype.tagline}
+          {archetype?.tagline ?? 'No public signal to read an archetype from — and we won’t invent one.'}
         </p>
-        {!isEmpty && (
+        {archetype && (
           <ul className="mt-5 space-y-2 text-sm text-zinc-300">
             {archetype.reasons.map((r) => (
               <li key={r} className="flex gap-2">
@@ -526,6 +528,11 @@ export default function StoryPage() {
               {copied ? 'Link copied ✓' : 'Copy link to this year'}
             </button>
           </div>
+          {downloadError && (
+            <p role="alert" className="text-sm text-rose-300">
+              Couldn’t render the card — check your connection and try again.
+            </p>
+          )}
         </div>
       </Scene>
 

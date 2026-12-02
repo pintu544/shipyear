@@ -9,16 +9,23 @@ function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status });
 }
 
-function mockFetchForFixture() {
+function mockFetchForFixture(
+  additionalCounts: Record<string, number> = {},
+  graph = pintu544Raw.user.contributionsCollection,
+  searchStatus = 200,
+) {
+  const counts = new Map(
+    pintu544Raw.definingCandidates.map(({ repo, commits2026 }) => [repo.full_name, commits2026]),
+  );
   const reposByPage = (page: number) => {
     const start = (page - 1) * 100;
     return pintu544Raw.repos.slice(start, start + 100);
   };
-  return vi.fn(async (url: string, init?: RequestInit) => {
+  return vi.fn(async (url: string) => {
     const u = String(url);
     if (u.endsWith('/graphql')) {
       return jsonResponse(200, {
-        data: { user: { contributionsCollection: pintu544Raw.user.contributionsCollection } },
+        data: { user: { contributionsCollection: graph } },
       });
     }
     if (u.includes('/users/pintu544/repos')) {
@@ -33,26 +40,16 @@ function mockFetchForFixture() {
       const langsByRepo = pintu544Raw.languagesByRepo as Record<string, Record<string, number>>;
       return jsonResponse(200, langsByRepo[full] ?? {});
     }
+    const request = new URL(u);
+    const repository = request.pathname.match(/^\/repos\/(.+)\/commits$/)?.[1];
+    if (repository) {
+      const count = additionalCounts[repository] ?? counts.get(repository) ?? 0;
+      const page = Number(request.searchParams.get('page'));
+      const pageSize = Number(request.searchParams.get('per_page'));
+      return jsonResponse(200, Array(Math.max(0, Math.min(pageSize, count - (page - 1) * pageSize))).fill({}));
+    }
     if (u.includes('/search/commits')) {
-      if (u.includes('repo%3A')) {
-        // Defining-project candidate counts (measured 2 Dec 2026).
-        const counts: Record<string, number> = {
-          'pintu544%2Fshipyear': 0,
-          'pintu544%2Fshelfcheck': 17,
-          'pintu544%2Fwardwatch-indore': 4,
-          'pintu544%2Fmandiboli': 5,
-          'pintu544%2Fagent-done-checker': 34,
-          'pintu544%2Fclaimcheck': 7,
-          'pintu544%2Fpaisaproof': 12,
-          'pintu544%2Ffaultline': 26,
-          'pintu544%2Ftogglepilot': 19,
-          'pintu544%2Fai-builds-my-website': 6,
-          'pintu544%2Fspendguard': 5,
-          'pintu544%2Fsmart-login-guardian': 4,
-        };
-        const key = Object.keys(counts).find((k) => u.includes(k)) ?? '';
-        return jsonResponse(200, { total_count: counts[key] ?? 0, items: [] });
-      }
+      if (searchStatus !== 200) return jsonResponse(searchStatus, {});
       return jsonResponse(200, {
         total_count: pintu544Raw.commitSearchTotal,
         items: pintu544Raw.commitHours.map((h) => ({
@@ -120,5 +117,57 @@ describe('review handler', () => {
       'pull-request-pro',
       'polyglot',
     ]);
+  });
+
+  it('ranks the 13th most recently pushed repo first when it has the most 2026 commits', async () => {
+    const rankedByPush = pintu544Raw.repos
+      .filter((repo) => !repo.fork && repo.pushed_at && repo.pushed_at >= '2026-01-01')
+      .sort((a, b) => b.pushed_at!.localeCompare(a.pushed_at!));
+    expect(rankedByPush[12].name).toBe('replyforge-hybrid');
+
+    const fetchMock = mockFetchForFixture({ 'pintu544/replyforge-hybrid': 144 });
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await handler({ queryStringParameters: { u: 'pintu544' } });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).review.stats.definingProject).toMatchObject({
+      name: 'replyforge-hybrid',
+      commits2026: 144,
+    });
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('/search/commits'))).toHaveLength(3);
+  });
+
+  it('returns a null archetype and a quiet-year letter when the calendar is empty', async () => {
+    vi.stubGlobal('fetch', mockFetchForFixture({}, {
+      totalCommitContributions: 0,
+      totalPullRequestContributions: 0,
+      totalIssueContributions: 0,
+      totalPullRequestReviewContributions: 0,
+      totalRepositoryContributions: 0,
+      restrictedContributionsCount: 0,
+      contributionCalendar: { totalContributions: 0, weeks: [] },
+    }));
+    const res = await handler({ queryStringParameters: { u: 'pintu544' } });
+    expect(res.statusCode).toBe(200);
+    const { review } = JSON.parse(res.body);
+    expect(review.archetype).toBeNull();
+    expect(review.letter).toContain('No public GitHub contributions');
+    expect(JSON.stringify({ letter: review.letter, scenes: review.scenes }))
+      .not.toMatch(/biggest month|busiest day|Builder/i);
+  });
+
+  it('keeps upstream error details out of the API response', async () => {
+    vi.stubGlobal('fetch', mockFetchForFixture({}, undefined, 403));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await handler({ queryStringParameters: { u: 'pintu544' } });
+      expect(res.statusCode).toBe(502);
+      expect(JSON.parse(res.body)).toEqual({
+        error: 'github_unavailable',
+        message: 'The review could not be built right now; try again.',
+      });
+      expect(log).toHaveBeenCalledWith('review function failed', expect.any(Error));
+    } finally {
+      log.mockRestore();
+    }
   });
 });

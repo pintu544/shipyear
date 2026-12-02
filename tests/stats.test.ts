@@ -1,8 +1,6 @@
 // Stats tests against REAL captured GitHub data (fixtures built from
-// `gh api` on 2 Dec 2026 — see tests/fixtures/*.json). Every expected
-// number below was independently computed from the same raw data with a
-// Python script, so a passing test means the TypeScript computation
-// matches a second implementation, not itself.
+// 2 Dec 2026 — see tests/fixtures/*.json). The pintu544 contribution
+// calendar comes from the function's IST GitHub client capture.
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -29,7 +27,7 @@ function toInput(raw: typeof pintu544Raw | typeof sindresorhusRaw): StatsInput {
 }
 
 describe('pintu544 — real 2026 data', () => {
-  const stats = computeStats(toInput(pintu544Raw));
+  const stats = computeStats(toInput(pintu544Raw), new Date('2026-12-02T04:00:00Z'));
 
   it('matches the GraphQL totals exactly', () => {
     expect(stats.totals).toEqual({
@@ -43,22 +41,23 @@ describe('pintu544 — real 2026 data', () => {
   });
 
   it('counts active days, streaks and silence', () => {
-    expect(stats.activeDays).toBe(68);
-    expect(stats.totalDays).toBe(365);
+    expect(stats.activeDays).toBe(67);
+    expect(stats.totalDays).toBe(336);
+    expect(stats.daily.at(-1)?.date).toBe('2026-12-02');
     expect(stats.longestStreak).toEqual({ days: 26, start: '2026-10-10', end: '2026-11-04' });
     expect(stats.longestSilence).toEqual({ days: 105, start: '2026-01-01', end: '2026-04-15' });
   });
 
   it('finds the busiest day and peak month', () => {
-    expect(stats.busiestDay).toEqual({ date: '2026-11-27', count: 58, weekdayLabel: 'Friday' });
+    expect(stats.busiestDay).toEqual({ date: '2026-11-27', count: 57, weekdayLabel: 'Friday' });
     expect(stats.peakMonth).toEqual({ month: '2026-10', label: 'October', count: 459 });
   });
 
   it('distributes contributions across weekdays (0 = Sunday)', () => {
     expect(stats.weekdayDistribution.map((w) => w.count)).toEqual([
-      158, 112, 130, 77, 143, 103, 98,
+      155, 115, 128, 78, 145, 101, 99,
     ]);
-    expect(stats.weekendShare).toBeCloseTo(256 / 821, 5);
+    expect(stats.weekendShare).toBeCloseTo(254 / 821, 5);
   });
 
   it('shares languages from non-fork repos pushed in 2026', () => {
@@ -81,8 +80,8 @@ describe('pintu544 — real 2026 data', () => {
 
   it('assigns the Explorer archetype with earned facts', () => {
     const archetype = pickArchetype(stats);
-    expect(archetype.id).toBe('explorer');
-    expect(archetype.reasons.join(' ')).toContain('6 languages');
+    expect(archetype?.id).toBe('explorer');
+    expect(archetype?.reasons.join(' ')).toContain('6 languages');
   });
 
   it('awards only achievements whose thresholds were really crossed', () => {
@@ -102,7 +101,7 @@ describe('pintu544 — real 2026 data', () => {
     const { scenes, letter } = templateNarrative(stats, pickArchetype(stats));
     expect(scenes.length).toBeGreaterThanOrEqual(4);
     expect(scenes[0].body).toContain('821 contributions');
-    expect(letter).toContain('Explorer');
+    expect(letter).toContain('became an Explorer');
     expect(letter).toContain('459');
   });
 
@@ -126,7 +125,8 @@ describe('sindresorhus — real 2026 data', () => {
   });
 
   it('assigns the Open Sourcer archetype', () => {
-    expect(pickArchetype(stats).id).toBe('open-sourcer');
+    expect(pickArchetype(stats)?.id).toBe('open-sourcer');
+    expect(templateNarrative(stats, pickArchetype(stats)).letter).toContain('became an Open Sourcer');
   });
 
   it('reports no defining project when no candidates are supplied', () => {
@@ -135,7 +135,7 @@ describe('sindresorhus — real 2026 data', () => {
 });
 
 describe('empty year — honest zero state', () => {
-  it('reports zero totals, a full-year silence, and no streak', () => {
+  it('reports elapsed silence and omits the archetype and zero-count peaks', () => {
     const empty = toInput(pintu544Raw);
     const weeks = empty.contributions.contributionCalendar.weeks.map((w) => ({
       contributionDays: w.contributionDays.map((d) => ({ ...d, contributionCount: 0 })),
@@ -150,11 +150,16 @@ describe('empty year — honest zero state', () => {
       contributionCalendar: { totalContributions: 0, weeks },
     };
     empty.definingCandidates = [];
-    const stats = computeStats(empty);
+    const stats = computeStats(empty, new Date('2026-12-01T20:00:00Z'));
     expect(stats.totals.contributions).toBe(0);
     expect(stats.activeDays).toBe(0);
     expect(stats.longestStreak).toBeNull();
-    expect(stats.longestSilence.days).toBe(365);
+    expect(stats.longestSilence).toEqual({ days: 336, start: '2026-01-01', end: '2026-12-02' });
+    expect(pickArchetype(stats)).toBeNull();
+    const { scenes, letter } = templateNarrative(stats, pickArchetype(stats));
+    expect(scenes.map((scene) => scene.title)).toEqual(['Quiet Year']);
+    expect(letter).toContain('No public GitHub contributions');
+    expect(JSON.stringify({ scenes, letter })).not.toMatch(/biggest month|busiest day|Builder/i);
     expect(stats.busiestDay.count).toBe(0);
   });
 });

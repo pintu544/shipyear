@@ -3,17 +3,19 @@
 // public read-only scope, set as a Netlify env var by Pintu). Unauthenticated
 // server calls are NOT an option: every visitor would share 60 req/hr.
 //
-// Call budget per review (pintu544-shaped profile): 1 GraphQL + 1 profile
-// + up to 5 repo pages + ~63 language calls (non-fork repos pushed in
-// 2026, concurrency 8) + 3 commit-search pages + up to 12
-// defining-project searches ≈ 85 calls of a 5,000/hr budget.
+// Defining-project counts use repository history, leaving the search
+// quota for the existing commit-hour sample.
 
 import type { RawContributions, RawProfile, RawRepo } from './stats';
 
 const API = 'https://api.github.com';
 const YEAR = 2026;
 
-export class GitHubUnavailable extends Error {}
+export class GitHubUnavailable extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
 export class UserNotFound extends Error {}
 
 interface FetchOpts {
@@ -37,9 +39,9 @@ async function gh<T>(path: string, { token, signal }: FetchOpts): Promise<T> {
     if ((err as Error).name === 'AbortError') throw err;
     throw new GitHubUnavailable(`GitHub request failed: ${(err as Error).message}`);
   }
-  if (res.status === 404) throw new UserNotFound(path);
+  if (res.status === 404 && path.startsWith('/users/')) throw new UserNotFound(path);
   if (!res.ok) {
-    throw new GitHubUnavailable(`GitHub ${path} returned HTTP ${res.status}`);
+    throw new GitHubUnavailable(`GitHub ${path} returned HTTP ${res.status}`, res.status);
   }
   return (await res.json()) as T;
 }
@@ -188,23 +190,40 @@ export async function fetchDefiningCandidates(
   repos: RawRepo[],
   opts: FetchOpts,
 ): Promise<{ repo: RawRepo; commits2026: number }[]> {
-  // Candidates: non-fork repos pushed in 2026, most recently pushed first,
-  // capped at 12 search calls. Defining project = most 2026 commits.
-  const candidates = repos
-    .filter((r) => !r.fork && r.pushed_at && r.pushed_at >= `${YEAR}-01-01`)
-    .sort((a, b) => (a.pushed_at! < b.pushed_at! ? 1 : -1))
-    .slice(0, 12);
+  // Count the author's commits on every candidate's default branch.
+  // Repository history uses the core quota, not the 30/min search quota.
+  const candidates = repos.filter(
+    (repo) => !repo.fork && repo.pushed_at && repo.pushed_at >= `${YEAR}-01-01`,
+  );
   const out: { repo: RawRepo; commits2026: number }[] = [];
-  for (const repo of candidates) {
-    try {
-      const res = await gh<{ total_count: number }>(
-        `/search/commits?q=${encodeURIComponent(`author:${login} repo:${repo.full_name} committer-date:${YEAR}-01-01..${YEAR}-12-31`)}&per_page=1`,
-        opts,
-      );
-      out.push({ repo, commits2026: res.total_count });
-    } catch {
-      out.push({ repo, commits2026: 0 });
-    }
+  const batchSize = 8;
+  for (let i = 0; i < candidates.length; i += batchSize) {
+    const batch = await Promise.all(
+      candidates.slice(i, i + batchSize).map(async (repo) => {
+        let commits2026 = 0;
+        const query = new URLSearchParams({
+          author: login,
+          since: `${YEAR}-01-01T00:00:00Z`,
+          until: `${YEAR}-12-31T23:59:59Z`,
+          per_page: '100',
+        });
+
+        for (let page = 1; ; page++) {
+          query.set('page', String(page));
+          try {
+            const commits = await gh<unknown[]>(`/repos/${repo.full_name}/commits?${query}`, opts);
+            commits2026 += commits.length;
+            if (commits.length < 100) break;
+          } catch (error) {
+            // GitHub returns 409 when the repository has no commit history.
+            if (page === 1 && error instanceof GitHubUnavailable && error.status === 409) break;
+            throw error;
+          }
+        }
+        return { repo, commits2026 };
+      }),
+    );
+    out.push(...batch);
   }
   return out;
 }

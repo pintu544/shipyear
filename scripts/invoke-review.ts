@@ -36,6 +36,6 @@ console.log(
 console.log(
   `definingProject=${s.definingProject ? `${s.definingProject.name} (${s.definingProject.commits2026} commits, ${s.definingProject.stars} stars)` : 'none'}`,
 );
-console.log(`archetype=${review.archetype.id} (${review.archetype.label})`);
+console.log(`archetype=${review.archetype?.label ?? 'none'}`);
 console.log(`achievements=${review.achievements.map((a: { id: string }) => a.id).join(', ') || 'none'}`);
 console.log(`cached=${review.cached} narrativeFallback=${review.narrativeFallback}`);

@@ -53,15 +53,11 @@ React + TypeScript + Tailwind, with Netlify Functions doing all server work.
 - **Totals / calendar / streaks** — one GraphQL `contributionsCollection`
   query for 2026-01-01 → 2026-12-31. The calendar is the source of truth
   for active days, longest streak, longest silence, busiest day and peak month.
-  The query sends a `Time-Zone: Asia/Kolkata` header: GitHub buckets
-  contribution days in the requested timezone, and without it the numbers
-  disagree with `gh api` (which sends the system timezone) and with the
-  contribution graph as seen from IST. **Day-boundary caveat (verified
-  2 Dec 2026):** identical GraphQL calls can return active-day counts
-  differing by ±1 (observed 68 vs 67 active days, busiest day 58 vs 57,
-  about 1 call in 6) as near-midnight contributions flip days between
-  GitHub backend replicas. Totals are stable; ShipYear reports exactly
-  what GitHub returns for that call.
+  ShipYear sends `Time-Zone: Asia/Kolkata` to bucket days in IST. UTC
+  requests (including `gh api` on a UTC host) can place near-midnight
+  contributions on a different day. For pintu544 on 2 Dec 2026, IST returned
+  67 active days and a busiest-day count of 57, compared with 68 and 58 in UTC.
+  The calendar and quiet stretches stop at the current IST date.
 - **Languages** — REST `/languages` per non-fork repo pushed in 2026,
   summed by byte count. Forks and stale repos are excluded.
 - **Hour distribution** — a sample of up to 300 of the year's commits via
@@ -69,13 +65,14 @@ React + TypeScript + Tailwind, with Netlify Functions doing all server work.
   always prints the sample size next to the peak hour. Hours are true UTC —
   commit timestamps carry offsets (e.g. `+05:30`) and are converted, never
   sliced as wall-clock.
-- **Defining project** — the 12 most recently pushed non-fork repos of 2026,
-  ranked by their 2026 commit counts (search per repo); stars break ties.
+- **Defining project** — all non-fork repos pushed in 2026, ranked by the user’s
+  2026 commit count on each default branch. Stars break ties.
 - **Archetype** — deterministic rules, first match wins: Night Owl (peak
   night hour holds ≥25% of sampled commits), Open Sourcer (≥25 PRs and ≥10
   reviews), Collaborator (≥20 PRs and ≥5 reviews or ≥10 issues), Explorer
   (≥6 languages over 2% each), Consistent (≥30-day streak), Builder
-  (fallback). The facts that earned it are listed on the page.
+  (fallback). The facts that earned it are listed on the page. Empty years
+  have no archetype.
 - **Achievements** — awarded only when a real number crosses a threshold;
   the number is printed on the card.
 

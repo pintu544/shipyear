@@ -19,7 +19,6 @@
 //       data to cover for a missing token.)
 
 import {
-  GitHubUnavailable,
   UserNotFound,
   fetchAllRepos,
   fetchCommitHours,
@@ -58,16 +57,16 @@ export async function handler(event: NetlifyEvent) {
   if (!USERNAME_RE.test(username)) {
     return json(400, {
       error: 'invalid_username',
-      message: 'Provide a valid GitHub username as ?u=<username>.',
+      message: 'GitHub usernames use letters, numbers and hyphens.',
     });
   }
 
   const token = process.env.GITHUB_TOKEN;
   if (!token) {
+    console.error('review function: GITHUB_TOKEN is not configured');
     return json(503, {
       error: 'github_token_not_configured',
-      message:
-        'GITHUB_TOKEN is not set on this deployment. Set a GitHub fine-grained PAT (public read-only) as the GITHUB_TOKEN env var.',
+      message: 'ShipYear is temporarily unavailable.',
     });
   }
 
@@ -130,16 +129,7 @@ export async function handler(event: NetlifyEvent) {
         message: `No public GitHub user by the name "${username}".`,
       });
     }
-    if ((err as Error).name === 'AbortError') {
-      return json(502, {
-        error: 'github_unavailable',
-        message: 'GitHub took too long to answer; try again.',
-      });
-    }
-    if (err instanceof GitHubUnavailable) {
-      return json(502, { error: 'github_unavailable', message: err.message });
-    }
-    console.error('review function unexpected error', err);
+    console.error('review function failed', err);
     return json(502, {
       error: 'github_unavailable',
       message: 'The review could not be built right now; try again.',

@@ -113,12 +113,16 @@ function formatHourUTC(hour: number): string {
   return `${h12} ${ampm} UTC`;
 }
 
-export function computeStats(input: StatsInput): ReviewStats {
+const calendarDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
+
+export function computeStats(input: StatsInput, now = new Date()): ReviewStats {
   const { profile, contributions, repos } = input;
   const calendar = contributions.contributionCalendar;
 
+  const today = calendarDate.format(now);
   const daily = calendar.weeks
     .flatMap((w) => w.contributionDays)
+    .filter((d) => d.date <= today)
     .map((d) => ({ date: d.date, count: d.contributionCount, weekday: d.weekday }))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 
@@ -228,7 +232,7 @@ export function computeStats(input: StatsInput): ReviewStats {
   // Defining project: most 2026 commits among the candidates, stars break ties.
   let definingProject: DefiningProject | null = null;
   for (const { repo, commits2026 } of input.definingCandidates) {
-    if (commits2026 <= 0 && definingProject !== null) continue;
+    if (commits2026 <= 0) continue;
     if (
       definingProject === null ||
       commits2026 > definingProject.commits2026 ||
@@ -299,8 +303,9 @@ export function computeStats(input: StatsInput): ReviewStats {
 // The facts that earned it are listed so the page can show its working.
 // ---------------------------------------------------------------------------
 
-export function pickArchetype(stats: ReviewStats): Archetype {
+export function pickArchetype(stats: ReviewStats): Archetype | null {
   const t = stats.totals;
+  if (t.contributions === 0) return null;
   const langsOver2 = stats.languages.filter((l) => l.share >= 0.02).length;
   const nightHours = [22, 23, 0, 1, 2, 3, 4, 5];
 
@@ -474,10 +479,18 @@ export function pickAchievements(stats: ReviewStats): Achievement[] {
 
 export function templateNarrative(
   stats: ReviewStats,
-  archetype: Archetype,
+  archetype: Archetype | null,
 ): { scenes: Scene[]; letter: string } {
   const t = stats.totals;
   const name = stats.displayName ?? stats.username;
+  if (!archetype) {
+    const body = `No public GitHub contributions were recorded in ${REVIEW_YEAR}.`;
+    return {
+      scenes: [{ title: 'Quiet Year', body }],
+      letter: `Dear ${name},\n\n${body}\n\n— ShipYear`,
+    };
+  }
+
   const busiest = stats.busiestDay;
   const streak = stats.longestStreak;
 
@@ -492,9 +505,15 @@ export function templateNarrative(
     },
     {
       title: 'The run',
-      body: streak
-        ? `The longest streak ran ${streak.days} days, ${streak.start} to ${streak.end}. The longest quiet stretch was ${stats.longestSilence.days} days. The single busiest day was ${busiest.weekdayLabel}, ${busiest.date} — ${busiest.count} contributions.`
-        : `No contribution streak this year — the longest quiet stretch was ${stats.longestSilence.days} days. The single busiest day was ${busiest.weekdayLabel}, ${busiest.date} — ${busiest.count} contributions.`,
+      body: [
+        streak
+          ? `The longest streak ran ${streak.days} days, ${streak.start} to ${streak.end}.`
+          : 'No contribution streak this year.',
+        `The longest quiet stretch was ${stats.longestSilence.days} days.`,
+        busiest.count > 0
+          ? `The single busiest day was ${busiest.weekdayLabel}, ${busiest.date} — ${busiest.count} contributions.`
+          : '',
+      ].filter(Boolean).join(' '),
     },
     {
       title: 'The stack',
@@ -515,11 +534,21 @@ export function templateNarrative(
     });
   }
 
+  const articles: Record<string, string> = {
+    'night-owl': 'a',
+    'open-sourcer': 'an',
+    collaborator: 'a',
+    explorer: 'an',
+    consistent: 'a',
+    builder: 'a',
+  };
+  const peakMonth = stats.peakMonth.count > 0
+    ? ` Your biggest month, ${stats.peakMonth.label}, carried ${stats.peakMonth.count} contributions on its own.`
+    : '';
   const letter =
     `Dear ${name},\n\n` +
-    `${REVIEW_YEAR} was the year you became a ${archetype.label} — ${archetype.tagline} ` +
-    `You shipped ${t.reposCreated} new repositories, kept ${stats.activeDays} days active, ` +
-    `and your biggest month, ${stats.peakMonth.label}, carried ${stats.peakMonth.count} contributions on its own. ` +
+    `${REVIEW_YEAR} was the year you became ${articles[archetype.id]} ${archetype.label} — ${archetype.tagline} ` +
+    `You shipped ${t.reposCreated} new repositories and kept ${stats.activeDays} days active.${peakMonth} ` +
     `That's not a quiet year. That's a year with a shape.\n\n` +
     `Keep the shape. — ShipYear`;
 

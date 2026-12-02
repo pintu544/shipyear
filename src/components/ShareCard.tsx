@@ -40,12 +40,14 @@ const ShareCard = forwardRef<HTMLDivElement, { review: Review }>(function ShareC
         ) : null}
       </div>
 
-      <div className="mt-6 rounded-2xl bg-zinc-950 px-5 py-4 text-amber-300">
-        <p className="text-[11px] font-bold uppercase tracking-[0.25em]">Archetype</p>
-        <p className="mt-1 font-display text-3xl font-black" style={{ fontFamily: 'Archivo, Inter, system-ui, sans-serif' }}>
-          {archetype.label}
-        </p>
-      </div>
+      {t.contributions > 0 && archetype && (
+        <div className="mt-6 rounded-2xl bg-zinc-950 px-5 py-4 text-amber-300">
+          <p className="text-[11px] font-bold uppercase tracking-[0.25em]">Archetype</p>
+          <p className="mt-1 font-display text-3xl font-black" style={{ fontFamily: 'Archivo, Inter, system-ui, sans-serif' }}>
+            {archetype.label}
+          </p>
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-3 gap-3 text-center">
         {[

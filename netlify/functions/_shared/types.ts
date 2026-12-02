@@ -96,7 +96,7 @@ export interface Review {
   username: string;
   year: number;
   stats: ReviewStats;
-  archetype: Archetype;
+  archetype: Archetype | null;
   achievements: Achievement[];
   scenes: Scene[];
   letter: string;
