@@ -1,12 +1,10 @@
-// GET /api/review?u=<username> — ShipYear Slice 1.
+// GET /api/review?u=<username> — ShipYear Slice 2.
 //
 // Pipeline: validate username → GitHub GraphQL (contributionsCollection) +
 // REST (profile, repos, languages, commit hours) → compute stats,
-// archetype, achievements, template narrative → return review JSON.
+// archetype, achievements → AI Gateway or template narrative → review JSON.
 //
-// Slice 1 has no Database cache and no AI Gateway, so every response
-// carries `cached: false` and `narrativeFallback: true` (template prose).
-// Slice 2 adds the Gateway narrative; Slice 3 adds the cache.
+// Reviews carry `cached: false` until Slice 3 adds the Database cache.
 //
 // Status contract (DESIGN.md):
 //   200 { review }            — real 2026 stats for a public user
@@ -33,6 +31,7 @@ import {
   pickArchetype,
   templateNarrative,
 } from './_shared/stats';
+import { aiNarrative } from './_shared/narrative';
 import type { Review } from './_shared/types';
 import { REVIEW_YEAR } from './_shared/types';
 
@@ -43,10 +42,10 @@ interface NetlifyEvent {
   httpMethod?: string;
 }
 
-function json(statusCode: number, body: unknown) {
+function json(statusCode: number, body: unknown, headers: Record<string, string> = {}) {
   return {
     statusCode,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   };
 }
@@ -72,8 +71,10 @@ export async function handler(event: NetlifyEvent) {
 
   // 45s budget — inside Netlify's 60s sync function cap, with room to
   // serialise the response.
+  const budgetMs = 45_000;
+  const deadline = Date.now() + budgetMs;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 45_000);
+  const timeout = setTimeout(() => controller.abort(), budgetMs);
   const opts = { token, signal: controller.signal };
 
   try {
@@ -107,7 +108,13 @@ export async function handler(event: NetlifyEvent) {
     });
     const archetype = pickArchetype(stats);
     const achievements = pickAchievements(stats);
-    const { scenes, letter } = templateNarrative(stats, archetype);
+    let narrativeOutcome = 'fallback:unknown';
+    const narrative = await aiNarrative(
+      stats, archetype, achievements, deadline - Date.now() - 3_000, {},
+      (reason) => { narrativeOutcome = reason; },
+    );
+    console.log('shipyear narrative outcome:', narrativeOutcome);
+    const { scenes, letter } = narrative ?? templateNarrative(stats, archetype);
 
     const review: Review = {
       username: stats.username,
@@ -118,10 +125,10 @@ export async function handler(event: NetlifyEvent) {
       scenes,
       letter,
       cached: false,
-      narrativeFallback: true,
+      narrativeFallback: narrative === null,
       generatedAt: new Date().toISOString(),
     };
-    return json(200, { review });
+    return json(200, { review }, { 'X-ShipYear-Narrative': narrativeOutcome });
   } catch (err) {
     if (err instanceof UserNotFound) {
       return json(404, {

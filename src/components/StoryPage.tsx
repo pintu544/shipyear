@@ -503,8 +503,7 @@ export default function StoryPage() {
         </p>
         {review.narrativeFallback && (
           <p className="mt-4 text-xs text-zinc-500">
-            Template narrative for now — the AI-written letter arrives with the
-            next slice.
+            This review uses a template narrative.
           </p>
         )}
       </Scene>
