@@ -12,7 +12,7 @@
 //   404 { error: "user_not_found" }
 //   502 { error: "github_unavailable" } — GitHub down / rate-limited / bad token
 //   503 { error: "github_token_not_configured" } — GITHUB_TOKEN env var unset
-//       (Pintu's step: create a fine-grained PAT, public read-only, and set
+//       (the maintainer's step: create a fine-grained PAT, public read-only, and set
 //       it as the Netlify env var GITHUB_TOKEN. The function never invents
 //       data to cover for a missing token.)
 

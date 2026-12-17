@@ -22,17 +22,17 @@ React + TypeScript + Tailwind, with Netlify Functions doing all server work.
       share card (PNG download via html-to-image + copyable link `/u/:username`).
       Template narrative in this slice — the AI Gateway narrative lands in
       Slice 2. Empty-year and not-found states render honestly.
-- [ ] **T-1.5** Slice QA + Pintu confirmation in the browser.
+- [ ] **T-1.5** Slice QA + the maintainer confirmation in the browser.
 
 ## Setup (required before the live site works)
 
-1. **GitHub token — Pintu's step.** Create a fine-grained PAT
+1. **GitHub token — the maintainer's step.** Create a fine-grained PAT
    (public read-only) and set it as the Netlify env var `GITHUB_TOKEN`.
    The function reads it from the environment and never stores it.
    Without it, `GET /api/review` returns
    `503 { "error": "github_token_not_configured" }` — it never invents data
    to cover for a missing token.
-2. **Netlify site — Pintu's step.** New site on a credit-based team,
+2. **Netlify site — the maintainer's step.** New site on a credit-based team,
    connected to this repo. First production deploy also activates the
    AI Gateway for Slice 2.
 

@@ -1,6 +1,6 @@
 // Server-side GitHub fetching for the review function (Slice 1).
 // All calls are authenticated with GITHUB_TOKEN (a fine-grained PAT with
-// public read-only scope, set as a Netlify env var by Pintu). Unauthenticated
+// public read-only scope, set as a Netlify env var by the maintainer). Unauthenticated
 // server calls are NOT an option: every visitor would share 60 req/hr.
 //
 // Defining-project counts use repository history, leaving the search
